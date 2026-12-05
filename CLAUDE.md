@@ -4,34 +4,60 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Stack
 
-Next.js 16 (App Router) + React 19 + TypeScript 5 + Tailwind CSS 4, scaffolded from `create-next-app`. Package manager is **bun 1.4.5** (declared in `package.json`), so use `bun` / `bunx` rather than npm/yarn/pnpm.
+Next.js 16 (App Router) + React 19 + TypeScript 5 + Tailwind CSS 4 + `motion` (Framer Motion's successor, imported from `motion/react`). Package manager is **bun 1.4.5**, so use `bun` / `bunx` rather than npm/yarn/pnpm.
+
+This is a single-page marketing site for **superYZ**, a web-profile service for Indonesian personal brands, UMKM, and local businesses. All copy is Indonesian.
 
 ## Commands
 
 ```bash
 bun install          # install dependencies
 bun run dev          # dev server at http://localhost:3000 (Turbopack)
-bun run build        # production build
+bun run build        # production build (also runs TypeScript)
 bun run start        # serve the production build
-bunx tsc --noEmit    # type-check (no typecheck/lint/test scripts exist)
+bunx tsc --noEmit    # type-check only
 ```
 
-There is no test runner, linter config, or formatter configured in this repo — do not invent one without being asked.
+No test runner, linter, or formatter is configured. Do not add one unsolicited.
+
+When verifying changes, prefer building then `bun run start` and checking the real page: much of this UI only exists client-side (scroll reveals, navbar state, accordion, specimen picker).
+
+## Read DESIGN.md before touching UI
+
+[DESIGN.md](DESIGN.md) is the design direction for this site and is required input for any visual work: palette, the "measure rule" motif, the declared dials (ENERGY 2 / RHYTHM 3 / MOTION 2), the per-section rhythm, and the honesty rules (no invented testimonials, statistics, or contact details). UI changes that contradict it are regressions.
 
 ## Architecture
 
-Single Next.js App Router application, all code under [src/](src/):
+Everything lives in [src/components/site/](src/components/site/) except the route shell in [src/app/](src/app/).
 
-- [src/app/layout.tsx](src/app/layout.tsx) — root layout; loads Geist Sans/Mono via `next/font/google` as CSS variables (`--font-geist-sans`, `--font-geist-mono`) and applies them to `<html>`.
-- [src/app/page.tsx](src/app/page.tsx) — the `/` route.
-- [src/app/globals.css](src/app/globals.css) — Tailwind entrypoint plus the design tokens. `@theme inline` maps `--color-background`, `--color-foreground`, `--font-sans`, `--font-mono` to the Tailwind utilities; light/dark values come from `:root` overridden under `prefers-color-scheme: dark`. Add new theme tokens here, not as arbitrary values in components.
-- [public/](public/) — static SVGs consumed by `next/image`.
+- **`src/app/page.tsx`** is only a composition list. `<Navbar />` is mounted here (it is `fixed`, not part of the Hero) and the sections follow in narrative order: Hero, Marquee (audience strip), Layanan, Kenapa, Contoh, Proses, Harga, FAQ, Kontak, Footer.
+- **`Section.tsx`** is the shared frame:
+  - `Section` renders `<section>` + `.site-container`, with `tone="paper" | "dark"` driving the alternating canvas, and a `decor` prop rendered as a **sibling before** the `relative` container. That ordering is deliberate: decoration paints behind content. Putting glows inside the container made them cover cards.
+  - `MeasureRule` is the site's identity motif (accent tick + label + hairline + mono index).
+  - `SectionIntro` takes `index`, `eyebrow`, `title`, `lead`, `tone`, and `layout` (`split` | `stack` | `narrow`). Sections pass explicit `<br />` line breaks in titles to control the editorial wrap; `text-balance` alone does not reproduce the intended breaks.
+- **`motion.tsx`** is the *only* animation source. `Reveal`, `RevealGroup`/`RevealItem`, `HoverLift`, `DrawRule`, `SpotlightCard`. Reveals use `viewport={{ once: false }}` on purpose: sections replay their entrance every time they re-enter the reading band, scrolling down or up. Every primitive is a no-op under `prefers-reduced-motion`. Add new motion here, not inline, so this contract stays in one place.
+- **`Proses.tsx` is the one client component with its own scroll wiring** (`useScroll` on its timeline ref) because the 4-step rail draws along scroll progress. Keep that local; do not move it into `motion.tsx`.
+- **`Navbar.tsx`** is one designed component with two states: a floating pill at rest, full-bleed with a hairline + glass once `scrollY > 48`. It also owns the reading-progress line, the IntersectionObserver that marks the active anchor, and the mobile full-screen panel (labelled "Menu", Escape closes it, focus returns to the trigger, body scroll locked). Its internal layout is a `1fr auto 1fr` grid so the nav is optically centred; avoid reintroducing `justify-between` there.
+- **`icons.tsx`** holds hand-drawn inline SVG icons. Size comes from the caller's `className`; the components append `size-4`-style defaults with a join, because an injected `className` used to overwrite the size class and icons blew up to full width.
+- **`contact.ts`** holds `CONTACT`. `whatsapp` is intentionally `""`: no real number exists, so the form composes a message and copies it, with a selected textarea fallback when the Clipboard API is blocked. Setting `whatsapp` to a number (e.g. `"6281234567890"`) switches the form to a `wa.me` deep link. Do not invent a number.
+- **`MockBrowser.tsx`** renders the specimen wireframes used by "Contoh". They are labelled mockups of design direction, not client work; keep that caveat in the lede.
 
-Import alias: `@/*` → `./src/*` (from [tsconfig.json](tsconfig.json)).
+## Styling conventions
 
-## Non-obvious details
+[src/app/globals.css](src/app/globals.css) owns the tokens (`--paper`, `--ink`, `--line`, `--accent`, `--night`, …) and the shared primitives: `.site-container` (1200px), `.site-section` (vertical rhythm), `.tone-dark` (scoping for dark surfaces, focus rings, `.surface`), `.index-num` (mono tabular numerals), `.surface`. Use these rather than re-deriving widths and paddings per component.
 
-- **Tailwind is wired through Turbopack, not PostCSS.** [next.config.ts](next.config.ts) registers a `turbopack.rules` entry that runs `*.css` through `@tailwindcss/turbopack`. There is no `postcss.config.*`; if you add or change CSS tooling, update this loader rule rather than adding PostCSS config.
-- **`layout.tsx` uses the global `LayoutProps<"/">` type** (Next 16's generated route types) instead of an inline props type. Route files get their types from `.next/types` / `.next/dev/types`, which are already in `tsconfig.json`'s `include`; run a build or dev server before type-checking a fresh clone so those exist.
-- `next-env.d.ts` is gitignored and regenerated by Next — do not hand-edit or commit it.
-- Fonts come from `next/font/google`, and dark mode is driven by `prefers-color-scheme` (no class-based `dark` toggle is configured).
+- Tailwind v4 is wired through **Turbopack**, not PostCSS: [next.config.ts](next.config.ts) runs `*.css` through `@tailwindcss/turbopack`. There is no `postcss.config.*`.
+- `layout.tsx` uses the generated global `LayoutProps<"/">` type; route types come from `.next/types`, so run a build/dev once before type-checking a fresh clone.
+- `next-env.d.ts` and `*.tsbuildinfo` are gitignored and regenerated.
+- Scrollbars are hidden globally (`scrollbar-width: none`) because this is one long editorial page; the page still scrolls.
+- Focus rings are defined once in `globals.css` (`:focus-visible`), with an accent variant inside `.tone-dark`. Do not add `outline: none` locally.
+
+## Non-obvious gotchas
+
+- **Prices are duplicated in three files**: [Harga.tsx](src/components/site/Harga.tsx) (plan data), [contact.ts](src/components/site/contact.ts) (select options), and [Hero.tsx](src/components/site/Hero.tsx) ("Mulai dari Rp200rb"). Change all three together.
+- **Anchor targets must exist**. Every navbar/footer link points at `#layanan`, `#contoh`, `#proses`, `#harga`, `#faq`, `#kontak`; those ids live on the corresponding section roots. Renaming a section id breaks navigation silently.
+- **Scroll offset.** Every anchored section carries `scroll-mt-24` to clear the fixed navbar, and the Hero reserves top space with `pt-32 sm:pt-36` inside a `min-h-[100svh]` block. Changing the navbar height means revisiting both.
+- **`public/` is leftover `create-next-app` assets** (`next.svg`, `vercel.svg`, `globe.svg`, `file.svg`, `window.svg`) and nothing in `src/` references them. Safe to delete when cleaning up.
+- **README.md is stale and misleading.** It describes a different structure (`src/content/*`, `src/lib`, `src/components/{layout,sections,shared,ui}`, `docs/`) that does not exist, a `.env.local` contract that is not used, and performance/browser claims (e.g. "no backdrop-blur") that the current code contradicts. Trust the code and this file over the README.
+- **`AGENTS.md` is generated by `next dev`**; it only contains Next.js's own agent notices and is re-created if removed.
+- `.antislop-pixel/` is scratch space from the pixel-clone workflow (captures, diffs, verification scripts). It is not committed and may be absent; never import from it in application code.
